@@ -134,6 +134,7 @@ COOLDOWN_FILE = "cooldown.json"
 FORCE_FILE = "force_result.json"
 PIRATES_TOKEN_BOOST_FILE = "pirates_token_boost.json"
 PIRATES_TOKEN_COOLDOWN_FILE = "pirates_token_cooldown.json"
+PIRATES_TOKEN_FORCE_FILE = "pirates_token_force.json"
 PIRATES_TOKEN_BASE_DENOMINATOR = 137_500
 PIRATES_TOKEN_COOLDOWN = 600
 PIRATES_TOKEN_MULTIPLIERS = {
@@ -163,6 +164,7 @@ last_used = load_json(COOLDOWN_FILE)
 force_result = load_json(FORCE_FILE)
 pirates_token_boost = load_json(PIRATES_TOKEN_BOOST_FILE)
 pirates_token_last_used = load_json(PIRATES_TOKEN_COOLDOWN_FILE)
+pirates_token_force = load_json(PIRATES_TOKEN_FORCE_FILE)
 
 
 def set_pirates_token_boost(multiplier, duration_hours, now=None):
@@ -206,6 +208,32 @@ def get_pirates_token_cooldown_remaining(user_id, now=None):
     except (KeyError, TypeError, ValueError):
         return 0
     return max(0, PIRATES_TOKEN_COOLDOWN - (now - last_used_at))
+
+
+def set_forced_pirates_token(user_id):
+    pirates_token_force[str(user_id)] = True
+    save_json(PIRATES_TOKEN_FORCE_FILE, pirates_token_force)
+
+
+def consume_forced_pirates_token(user_id):
+    user_id = str(user_id)
+    if not pirates_token_force.get(user_id):
+        return False
+    del pirates_token_force[user_id]
+    save_json(PIRATES_TOKEN_FORCE_FILE, pirates_token_force)
+    return True
+
+
+def clear_user_cooldowns(user_id):
+    user_id = str(user_id)
+    omikuji_cleared = last_used.pop(user_id, None) is not None
+    token_cleared = pirates_token_last_used.pop(user_id, None) is not None
+    message_cooldown.pop(user_id, None)
+    if omikuji_cleared:
+        save_json(COOLDOWN_FILE, last_used)
+    if token_cleared:
+        save_json(PIRATES_TOKEN_COOLDOWN_FILE, pirates_token_last_used)
+    return omikuji_cleared, token_cleared
 
 
 def set_force_result(user_id, result, mode):
@@ -315,9 +343,10 @@ async def pirates_token(interaction: discord.Interaction):
 
     pirates_token_last_used[user_id] = now
     save_json(PIRATES_TOKEN_COOLDOWN_FILE, pirates_token_last_used)
+    forced_result = consume_forced_pirates_token(user_id)
     message = (
         "パイレーツトークンを見つけた！"
-        if is_pirates_token_hit()
+        if forced_result or is_pirates_token_hit()
         else "トークンは出なかった。"
     )
     await interaction.response.send_message(message)
@@ -462,6 +491,50 @@ async def pirates_token_admin(
     await interaction.response.send_message(
         f"パイレーツトークンの確率を{multiplier.name}にしました。\n"
         f"終了: <t:{ends_at_timestamp}:F>（<t:{ends_at_timestamp}:R>）"
+    )
+
+
+@bot.tree.command(
+    name="token_force", description="指定ユーザーの次回のトークン抽選を確定当選にします"
+)
+@discord.app_commands.describe(user="次回の抽選を確定当選にするユーザー")
+async def token_force_admin(
+    interaction: discord.Interaction, user: discord.Member
+):
+    if interaction.user.id != OWNER_ID:
+        await interaction.response.send_message(
+            "このコマンドは管理者だけが使えます。", ephemeral=True
+        )
+        return
+    set_forced_pirates_token(user.id)
+    await interaction.response.send_message(
+        f"{user.mention} の次回の `/token` を確定当選に設定しました。",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(
+    name="cooldown_clear", description="指定ユーザーのクールタイムを解除します"
+)
+@discord.app_commands.describe(user="クールタイムを解除するユーザー")
+async def cooldown_clear_admin(
+    interaction: discord.Interaction, user: discord.Member
+):
+    if interaction.user.id != OWNER_ID:
+        await interaction.response.send_message(
+            "このコマンドは管理者だけが使えます。", ephemeral=True
+        )
+        return
+    omikuji_cleared, token_cleared = clear_user_cooldowns(user.id)
+    cleared = []
+    if omikuji_cleared:
+        cleared.append("おみくじ")
+    if token_cleared:
+        cleared.append("トークン")
+    detail = "・".join(cleared) if cleared else "解除対象なし"
+    await interaction.response.send_message(
+        f"{user.mention} のクールタイムを解除しました。（{detail}）",
+        ephemeral=True,
     )
 
 

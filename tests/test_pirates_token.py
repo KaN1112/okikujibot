@@ -8,12 +8,21 @@ class PiratesTokenTests(unittest.TestCase):
     def setUp(self):
         self.original_boost = dict(bot.pirates_token_boost)
         self.original_cooldown = dict(bot.pirates_token_last_used)
+        self.original_force = dict(bot.pirates_token_force)
+        self.original_omikuji_cooldown = dict(bot.last_used)
+        self.original_message_cooldown = dict(bot.message_cooldown)
 
     def tearDown(self):
         bot.pirates_token_boost.clear()
         bot.pirates_token_boost.update(self.original_boost)
         bot.pirates_token_last_used.clear()
         bot.pirates_token_last_used.update(self.original_cooldown)
+        bot.pirates_token_force.clear()
+        bot.pirates_token_force.update(self.original_force)
+        bot.last_used.clear()
+        bot.last_used.update(self.original_omikuji_cooldown)
+        bot.message_cooldown.clear()
+        bot.message_cooldown.update(self.original_message_cooldown)
 
     def test_base_probability_uses_exact_integer_range(self):
         with patch.object(bot.random, "randrange", return_value=0) as randrange:
@@ -66,6 +75,30 @@ class PiratesTokenTests(unittest.TestCase):
     def test_user_without_token_history_has_no_cooldown(self):
         bot.pirates_token_last_used.clear()
         self.assertEqual(bot.get_pirates_token_cooldown_remaining("123", now=1000), 0)
+
+    def test_forced_token_is_consumed_only_once(self):
+        bot.pirates_token_force.clear()
+        with patch.object(bot, "save_json") as save_json:
+            bot.set_forced_pirates_token(123)
+            self.assertTrue(bot.consume_forced_pirates_token(123))
+            self.assertFalse(bot.consume_forced_pirates_token(123))
+        self.assertEqual(bot.pirates_token_force, {})
+        self.assertEqual(save_json.call_count, 2)
+
+    def test_clear_user_cooldowns_clears_both(self):
+        bot.last_used.clear()
+        bot.pirates_token_last_used.clear()
+        bot.message_cooldown.clear()
+        bot.last_used["123"] = 1000
+        bot.pirates_token_last_used["123"] = 1000
+        bot.message_cooldown["123"] = 1000
+        with patch.object(bot, "save_json") as save_json:
+            result = bot.clear_user_cooldowns(123)
+        self.assertEqual(result, (True, True))
+        self.assertNotIn("123", bot.last_used)
+        self.assertNotIn("123", bot.pirates_token_last_used)
+        self.assertNotIn("123", bot.message_cooldown)
+        self.assertEqual(save_json.call_count, 2)
 
 
 if __name__ == "__main__":
