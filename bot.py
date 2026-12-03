@@ -132,6 +132,13 @@ COOLDOWN = 3600
 MESSAGE_COOLDOWN = 10
 COOLDOWN_FILE = "cooldown.json"
 FORCE_FILE = "force_result.json"
+PIRATES_TOKEN_BOOST_FILE = "pirates_token_boost.json"
+PIRATES_TOKEN_BASE_DENOMINATOR = 137_500
+PIRATES_TOKEN_MULTIPLIERS = {
+    1.0: (1, 1),
+    1.5: (3, 2),
+    10.0: (10, 1),
+}
 message_cooldown = {}
 
 
@@ -152,6 +159,41 @@ def save_json(filename, data):
 
 last_used = load_json(COOLDOWN_FILE)
 force_result = load_json(FORCE_FILE)
+pirates_token_boost = load_json(PIRATES_TOKEN_BOOST_FILE)
+
+
+def set_pirates_token_boost(multiplier, duration_hours, now=None):
+    now = time.time() if now is None else now
+    pirates_token_boost.clear()
+    pirates_token_boost.update(
+        {
+            "multiplier": multiplier,
+            "ends_at": now + duration_hours * 3600,
+        }
+    )
+    save_json(PIRATES_TOKEN_BOOST_FILE, pirates_token_boost)
+    return pirates_token_boost["ends_at"]
+
+
+def get_pirates_token_multiplier(now=None):
+    now = time.time() if now is None else now
+    try:
+        multiplier = float(pirates_token_boost["multiplier"])
+        ends_at = float(pirates_token_boost["ends_at"])
+    except (KeyError, TypeError, ValueError):
+        return 1.0
+    if multiplier not in PIRATES_TOKEN_MULTIPLIERS or ends_at <= now:
+        if pirates_token_boost:
+            pirates_token_boost.clear()
+            save_json(PIRATES_TOKEN_BOOST_FILE, pirates_token_boost)
+        return 1.0
+    return multiplier
+
+
+def is_pirates_token_hit(multiplier=None):
+    multiplier = get_pirates_token_multiplier() if multiplier is None else multiplier
+    numerator, denominator = PIRATES_TOKEN_MULTIPLIERS.get(multiplier, (1, 1))
+    return random.randrange(PIRATES_TOKEN_BASE_DENOMINATOR * denominator) < numerator
 
 
 def set_force_result(user_id, result, mode):
@@ -241,6 +283,12 @@ async def omikuji(interaction: discord.Interaction):
         title="おみくじ結果", description=f"**{result}**", color=discord.Color.gold()
     )
     embed.add_field(name="ひとこと", value=get_omikuji_message(result), inline=False)
+    if is_pirates_token_hit():
+        embed.add_field(
+            name="🏴‍☠️ パイレーツトークン",
+            value="パイレーツトークンを見つけた！",
+            inline=False,
+        )
     embed.set_footer(text=f"{interaction.user} の運勢")
     if interaction.user.avatar:
         embed.set_thumbnail(url=interaction.user.avatar.url)
@@ -358,6 +406,36 @@ async def omikuji_admin(interaction: discord.Interaction):
         return
     view = OmikujiAdminPanel(interaction.user.id)
     await interaction.response.send_message(embed=view.make_embed(), view=view, ephemeral=True)
+
+
+@bot.tree.command(name="admin", description="パイレーツトークンの確率アップを設定します")
+@discord.app_commands.describe(
+    multiplier="確率倍率を選択してください",
+    hours="倍率を適用する時間（1〜720時間）",
+)
+@discord.app_commands.choices(
+    multiplier=[
+        discord.app_commands.Choice(name="1.5倍", value=1.5),
+        discord.app_commands.Choice(name="10倍", value=10.0),
+    ]
+)
+async def pirates_token_admin(
+    interaction: discord.Interaction,
+    multiplier: discord.app_commands.Choice[float],
+    hours: discord.app_commands.Range[int, 1, 720],
+):
+    if interaction.user.id != OWNER_ID:
+        await interaction.response.send_message(
+            "このコマンドは管理者だけが使えます。", ephemeral=True
+        )
+        return
+    ends_at = set_pirates_token_boost(multiplier.value, hours)
+    ends_at_timestamp = int(ends_at)
+    await interaction.response.send_message(
+        f"パイレーツトークンの確率を{multiplier.name}にしました。\n"
+        f"終了: <t:{ends_at_timestamp}:F>（<t:{ends_at_timestamp}:R>）",
+        ephemeral=True,
+    )
 
 
 from cogs.dice import setup as setup_dice
