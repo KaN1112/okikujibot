@@ -461,8 +461,7 @@ async def pirates_token_admin(
     ends_at_timestamp = int(ends_at)
     await interaction.response.send_message(
         f"パイレーツトークンの確率を{multiplier.name}にしました。\n"
-        f"終了: <t:{ends_at_timestamp}:F>（<t:{ends_at_timestamp}:R>）",
-        ephemeral=True,
+        f"終了: <t:{ends_at_timestamp}:F>（<t:{ends_at_timestamp}:R>）"
     )
 
 
