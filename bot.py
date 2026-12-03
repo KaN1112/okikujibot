@@ -133,7 +133,9 @@ MESSAGE_COOLDOWN = 10
 COOLDOWN_FILE = "cooldown.json"
 FORCE_FILE = "force_result.json"
 PIRATES_TOKEN_BOOST_FILE = "pirates_token_boost.json"
+PIRATES_TOKEN_COOLDOWN_FILE = "pirates_token_cooldown.json"
 PIRATES_TOKEN_BASE_DENOMINATOR = 137_500
+PIRATES_TOKEN_COOLDOWN = 600
 PIRATES_TOKEN_MULTIPLIERS = {
     1.0: (1, 1),
     1.5: (3, 2),
@@ -160,6 +162,7 @@ def save_json(filename, data):
 last_used = load_json(COOLDOWN_FILE)
 force_result = load_json(FORCE_FILE)
 pirates_token_boost = load_json(PIRATES_TOKEN_BOOST_FILE)
+pirates_token_last_used = load_json(PIRATES_TOKEN_COOLDOWN_FILE)
 
 
 def set_pirates_token_boost(multiplier, duration_hours, now=None):
@@ -194,6 +197,15 @@ def is_pirates_token_hit(multiplier=None):
     multiplier = get_pirates_token_multiplier() if multiplier is None else multiplier
     numerator, denominator = PIRATES_TOKEN_MULTIPLIERS.get(multiplier, (1, 1))
     return random.randrange(PIRATES_TOKEN_BASE_DENOMINATOR * denominator) < numerator
+
+
+def get_pirates_token_cooldown_remaining(user_id, now=None):
+    now = time.time() if now is None else now
+    try:
+        last_used_at = float(pirates_token_last_used[str(user_id)])
+    except (KeyError, TypeError, ValueError):
+        return 0
+    return max(0, PIRATES_TOKEN_COOLDOWN - (now - last_used_at))
 
 
 def set_force_result(user_id, result, mode):
@@ -244,7 +256,7 @@ async def on_ready():
     await bot.change_presence(
         activity=discord.Activity(
             type=discord.ActivityType.playing,
-            name="/omikuji | /janken | /dice | /werewolf",
+            name="/token | /omikuji | /janken | /dice | /werewolf",
         )
     )
     print(f"ログインした: {bot.user}", flush=True)
@@ -283,16 +295,32 @@ async def omikuji(interaction: discord.Interaction):
         title="おみくじ結果", description=f"**{result}**", color=discord.Color.gold()
     )
     embed.add_field(name="ひとこと", value=get_omikuji_message(result), inline=False)
-    if is_pirates_token_hit():
-        embed.add_field(
-            name="🏴‍☠️ パイレーツトークン",
-            value="パイレーツトークンを見つけた！",
-            inline=False,
-        )
     embed.set_footer(text=f"{interaction.user} の運勢")
     if interaction.user.avatar:
         embed.set_thumbnail(url=interaction.user.avatar.url)
     await interaction.response.send_message(embed=embed)
+
+
+@bot.tree.command(name="token", description="パイレーツトークンを探します")
+async def pirates_token(interaction: discord.Interaction):
+    user_id = str(interaction.user.id)
+    now = time.time()
+    remaining = get_pirates_token_cooldown_remaining(user_id, now)
+    if remaining > 0:
+        minutes, seconds = int(remaining // 60), int(remaining % 60)
+        await interaction.response.send_message(
+            f"あと {minutes}分{seconds}秒 待ってね。", ephemeral=True
+        )
+        return
+
+    pirates_token_last_used[user_id] = now
+    save_json(PIRATES_TOKEN_COOLDOWN_FILE, pirates_token_last_used)
+    message = (
+        "パイレーツトークンを見つけた！"
+        if is_pirates_token_hit()
+        else "トークンは出なかった。"
+    )
+    await interaction.response.send_message(message)
 
 
 class OmikujiAdminPanel(discord.ui.View):

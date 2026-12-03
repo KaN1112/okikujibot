@@ -7,10 +7,13 @@ import bot
 class PiratesTokenTests(unittest.TestCase):
     def setUp(self):
         self.original_boost = dict(bot.pirates_token_boost)
+        self.original_cooldown = dict(bot.pirates_token_last_used)
 
     def tearDown(self):
         bot.pirates_token_boost.clear()
         bot.pirates_token_boost.update(self.original_boost)
+        bot.pirates_token_last_used.clear()
+        bot.pirates_token_last_used.update(self.original_cooldown)
 
     def test_base_probability_uses_exact_integer_range(self):
         with patch.object(bot.random, "randrange", return_value=0) as randrange:
@@ -52,6 +55,17 @@ class PiratesTokenTests(unittest.TestCase):
         save_json.assert_called_once_with(
             bot.PIRATES_TOKEN_BOOST_FILE, bot.pirates_token_boost
         )
+
+    def test_token_cooldown_is_ten_minutes(self):
+        bot.pirates_token_last_used.clear()
+        bot.pirates_token_last_used["123"] = 1000
+        self.assertEqual(bot.get_pirates_token_cooldown_remaining("123", now=1000), 600)
+        self.assertEqual(bot.get_pirates_token_cooldown_remaining("123", now=1599), 1)
+        self.assertEqual(bot.get_pirates_token_cooldown_remaining("123", now=1600), 0)
+
+    def test_user_without_token_history_has_no_cooldown(self):
+        bot.pirates_token_last_used.clear()
+        self.assertEqual(bot.get_pirates_token_cooldown_remaining("123", now=1000), 0)
 
 
 if __name__ == "__main__":
