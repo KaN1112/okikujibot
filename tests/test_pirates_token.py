@@ -100,6 +100,17 @@ class PiratesTokenTests(unittest.TestCase):
         self.assertNotIn("123", bot.message_cooldown)
         self.assertEqual(save_json.call_count, 2)
 
+    def test_winning_embed_is_gold_and_contains_required_message(self):
+        embed = bot.make_pirates_token_result_embed(True)
+        self.assertEqual(embed.color, bot.discord.Color.gold())
+        self.assertIn("パイレーツトークンを見つけた！", embed.description)
+        self.assertIn("LEGENDARY TREASURE", embed.fields[0].name)
+
+    def test_losing_embed_contains_exact_message(self):
+        embed = bot.make_pirates_token_result_embed(False)
+        self.assertEqual(embed.description, "トークンは出なかった。")
+        self.assertEqual(embed.color, bot.discord.Color.dark_grey())
+
 
 if __name__ == "__main__":
     unittest.main()

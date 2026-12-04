@@ -236,6 +236,39 @@ def clear_user_cooldowns(user_id):
     return omikuji_cleared, token_cleared
 
 
+def make_pirates_token_result_embed(found, user=None):
+    if found:
+        embed = discord.Embed(
+            title="🏴‍☠️✨ パイレーツトークン発見！ ✨🏴‍☠️",
+            description=(
+                "## パイレーツトークンを見つけた！\n\n"
+                "🌟 ━━━━━━━━━━━━━━━ 🌟\n"
+                "**伝説級の大当たり！**\n"
+                "海賊のお宝をその手につかんだ！\n"
+                "🌟 ━━━━━━━━━━━━━━━ 🌟"
+            ),
+            color=discord.Color.gold(),
+        )
+        embed.add_field(
+            name="💰 LEGENDARY TREASURE",
+            value="この奇跡をみんなに自慢しよう！",
+            inline=False,
+        )
+    else:
+        embed = discord.Embed(
+            title="🏴‍☠️ パイレーツトークン探索結果",
+            description="トークンは出なかった。",
+            color=discord.Color.dark_grey(),
+        )
+        embed.set_footer(text="また10分後に探してみよう。")
+    if user is not None:
+        if found:
+            embed.set_footer(text=f"{user} が伝説のお宝を発見！")
+        if user.avatar:
+            embed.set_thumbnail(url=user.avatar.url)
+    return embed
+
+
 def set_force_result(user_id, result, mode):
     force_result[str(user_id)] = {"result": result, "mode": mode}
     save_json(FORCE_FILE, force_result)
@@ -336,20 +369,22 @@ async def pirates_token(interaction: discord.Interaction):
     remaining = get_pirates_token_cooldown_remaining(user_id, now)
     if remaining > 0:
         minutes, seconds = int(remaining // 60), int(remaining % 60)
+        embed = discord.Embed(
+            title="⏳ クールタイム中",
+            description=f"あと **{minutes}分{seconds}秒** 待ってね。",
+            color=discord.Color.orange(),
+        )
         await interaction.response.send_message(
-            f"あと {minutes}分{seconds}秒 待ってね。", ephemeral=True
+            embed=embed, ephemeral=True
         )
         return
 
     pirates_token_last_used[user_id] = now
     save_json(PIRATES_TOKEN_COOLDOWN_FILE, pirates_token_last_used)
     forced_result = consume_forced_pirates_token(user_id)
-    message = (
-        "パイレーツトークンを見つけた！"
-        if forced_result or is_pirates_token_hit()
-        else "トークンは出なかった。"
-    )
-    await interaction.response.send_message(message)
+    found = forced_result or is_pirates_token_hit()
+    embed = make_pirates_token_result_embed(found, interaction.user)
+    await interaction.response.send_message(embed=embed)
 
 
 class OmikujiAdminPanel(discord.ui.View):
