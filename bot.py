@@ -306,13 +306,19 @@ async def on_ready():
         if GUILD_ID:
             guild = discord.Object(id=int(GUILD_ID))
             bot.tree.copy_global_to(guild=guild)
-            synced = await bot.tree.sync(guild=guild)
-            print(f"サーバー同期したコマンド数: {len(synced)}", flush=True)
-        else:
-            synced = await bot.tree.sync()
-            print(f"グローバル同期したコマンド数: {len(synced)}", flush=True)
+            guild_synced = await bot.tree.sync(guild=guild)
+            print(
+                f"サーバー同期したコマンド数: {len(guild_synced)}",
+                flush=True,
+            )
+        synced = await bot.tree.sync()
+        print(f"グローバル同期したコマンド数: {len(synced)}", flush=True)
         bot._commands_synced = True
-        print("同期したコマンド:", ", ".join(c.name for c in synced), flush=True)
+        print(
+            "グローバル同期したコマンド:",
+            ", ".join(c.name for c in synced),
+            flush=True,
+        )
 
     await bot.change_presence(
         activity=discord.Activity(
